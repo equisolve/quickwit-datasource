@@ -1,8 +1,12 @@
 package quickwit
 
 import (
+	"context"
+	"net/http"
 	"testing"
+	"time"
 
+	"github.com/grafana/grafana-plugin-sdk-go/backend"
 	es "github.com/quickwit-oss/quickwit-datasource/pkg/quickwit/client"
 	"github.com/stretchr/testify/require"
 )
@@ -47,7 +51,7 @@ func TestErrorAvgMissingField(t *testing.T) {
 
 	result, err := queryDataTestWithResponseCode(query, 400, response, configuredFields)
 	require.Nil(t, err)
-	require.Contains(t, result.response.Responses["__queryDataError"].Error.Error(), "\"status\":400")
+	require.Contains(t, result.response.Responses["A"].Error.Error(), "\"status\":400")
 }
 
 func TestErrorAvgMissingFieldNoDetailedErrors(t *testing.T) {
@@ -80,7 +84,7 @@ func TestErrorAvgMissingFieldNoDetailedErrors(t *testing.T) {
 
 	result, err := queryDataTestWithResponseCode(query, 400, response, configuredFields)
 	require.Nil(t, err)
-	require.Contains(t, result.response.Responses["__queryDataError"].Error.Error(), "\"status\":400")
+	require.Contains(t, result.response.Responses["A"].Error.Error(), "\"status\":400")
 }
 
 func TestErrorTooManyDateHistogramBuckets(t *testing.T) {
@@ -165,5 +169,42 @@ func TestNonElasticError(t *testing.T) {
 
 	result, err := queryDataTestWithResponseCode(query, 403, response, configuredFields)
 	require.Nil(t, err)
-	require.Contains(t, result.response.Responses["__queryDataError"].Error.Error(), "\"status\":403")
+	require.Contains(t, result.response.Responses["A"].Error.Error(), "\"status\":403")
+}
+
+func TestTimeoutReturnsAnErrorForEachQuery(t *testing.T) {
+	queries, err := newFlowTestQueries([]byte(`
+	[
+		{"refId": "A", "metrics": [{ "type": "count", "id": "1" }], "bucketAggs": [{ "type": "date_histogram", "field": "@timestamp", "id": "2" }]},
+		{"refId": "B", "metrics": [{ "type": "count", "id": "1" }], "bucketAggs": [{ "type": "date_histogram", "field": "@timestamp", "id": "2" }]}
+	]
+	`))
+	require.NoError(t, err)
+
+	dsInfo := newFlowTestDsInfo(nil, 200, es.ConfiguredFields{TimeField: "testtime", TimeOutputFormat: Rfc3339}, func(req *http.Request) error {
+		<-req.Context().Done()
+		return req.Context().Err()
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	response, err := queryData(ctx, queries, dsInfo)
+	require.NoError(t, err)
+	require.Len(t, response.Responses, 2)
+	for _, refID := range []string{"A", "B"} {
+		require.ErrorContains(t, response.Responses[refID].Error, "context deadline exceeded")
+	}
+}
+
+func TestFailedInitializationReturnsAnErrorForEachQuery(t *testing.T) {
+	ready := make(chan es.ReadyStatus, 1)
+	ready <- es.ReadyStatus{IsReady: false, Err: context.DeadlineExceeded}
+	ds := &QuickwitDatasource{dsInfo: es.DatasourceInfo{ReadyStatus: ready}}
+
+	response, err := ds.QueryData(context.Background(), &backend.QueryDataRequest{Queries: []backend.DataQuery{{RefID: "A"}, {RefID: "B"}}})
+	require.NoError(t, err)
+	require.Len(t, response.Responses, 2)
+	for _, refID := range []string{"A", "B"} {
+		require.ErrorContains(t, response.Responses[refID].Error, "Datasource initialization failed")
+	}
 }

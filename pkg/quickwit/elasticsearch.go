@@ -38,7 +38,7 @@ func queryData(ctx context.Context, dataQueries []backend.DataQuery, dsInfo *es.
 	res, err := client.ExecuteMultisearch(req)
 
 	// TODO : refactor client error handling
-	result, err := handleQuickwitErrors(err)
+	result, err := handleQuickwitErrors(err, dataQueries)
 	if result != nil {
 		return result, nil
 	} else if err != nil {
@@ -48,7 +48,17 @@ func queryData(ctx context.Context, dataQueries []backend.DataQuery, dsInfo *es.
 	return parseResponse(res, queries, dsInfo.ConfiguredFields, dsInfo)
 }
 
-func handleQuickwitErrors(err error) (*backend.QueryDataResponse, error) {
+// errorForEachQuery returns the same error under every query's refId. Grafana
+// alerting looks a response up by refId, and reads a missing one as no data.
+func errorForEachQuery(dataQueries []backend.DataQuery, dataResponse backend.DataResponse) *backend.QueryDataResponse {
+	result := backend.NewQueryDataResponse()
+	for _, query := range dataQueries {
+		result.Responses[query.RefID] = dataResponse
+	}
+	return result
+}
+
+func handleQuickwitErrors(err error, dataQueries []backend.DataQuery) (*backend.QueryDataResponse, error) {
 	if nil == err {
 		return nil, nil
 	}
@@ -60,10 +70,5 @@ func handleQuickwitErrors(err error) (*backend.QueryDataResponse, error) {
 		return nil, err
 	}
 
-	result := backend.QueryDataResponse{
-		Responses: backend.Responses{},
-	}
-
-	result.Responses["__queryDataError"] = backend.ErrDataResponse(backend.Status(qe.Status), payload)
-	return &result, nil
+	return errorForEachQuery(dataQueries, backend.ErrDataResponse(backend.Status(qe.Status), payload)), nil
 }

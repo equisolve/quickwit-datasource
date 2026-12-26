@@ -1821,7 +1821,7 @@ func executeElasticsearchDataQuery(c es.Client, body string, from, to time.Time)
 	}
 
 	res, err := c.ExecuteMultisearch(req)
-	result, err := handleQuickwitErrors(err)
+	result, err := handleQuickwitErrors(err, dataRequest.Queries)
 	if result != nil {
 		return result, nil
 	} else if err != nil {

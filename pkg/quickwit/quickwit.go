@@ -226,11 +226,7 @@ func (ds *QuickwitDatasource) QueryData(ctx context.Context, req *backend.QueryD
 	status := <-ds.dsInfo.ReadyStatus
 	if !status.IsReady {
 		qwlog.Debug(fmt.Errorf("Datasource initialization failed: %w", status.Err).Error())
-		response := &backend.QueryDataResponse{
-			Responses: backend.Responses{},
-		}
-		response.Responses["__qwQueryDataError"] = backend.ErrDataResponse(backend.StatusInternal, "Datasource initialization failed")
-		return response, nil
+		return errorForEachQuery(req.Queries, backend.ErrDataResponse(backend.StatusInternal, "Datasource initialization failed")), nil
 	}
 
 	return queryData(ctx, req.Queries, &ds.dsInfo)

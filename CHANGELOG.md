@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.3-eq.2
+
+Equisolve build of 0.6.3, unsigned. Remove it once an upstream release includes both fixes.
+
+### What's Changed
+
+- A failed search comes back as an error for each query, so an alert rule's `execErrState` applies instead of its `noDataState` (upstream issue #221)
+
 ## 0.6.3-eq.1
 
 Equisolve build of 0.6.3, unsigned. Remove it once an upstream release includes the fix.
