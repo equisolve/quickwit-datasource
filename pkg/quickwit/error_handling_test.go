@@ -2,12 +2,14 @@ package quickwit
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
 	es "github.com/quickwit-oss/quickwit-datasource/pkg/quickwit/client"
+	"github.com/quickwit-oss/quickwit-datasource/pkg/quickwit/simplejson"
 	"github.com/stretchr/testify/require"
 )
 
@@ -207,4 +209,27 @@ func TestFailedInitializationReturnsAnErrorForEachQuery(t *testing.T) {
 	for _, refID := range []string{"A", "B"} {
 		require.ErrorContains(t, response.Responses[refID].Error, "Datasource initialization failed")
 	}
+}
+
+func TestMissingOrUnreadableResultReturnsAnErrorForItsQuery(t *testing.T) {
+	good := json.RawMessage(`{"aggregations":{"2":{"buckets":[{"key":1000,"doc_count":5}]}}}`)
+	bad := json.RawMessage(`[]`)
+	var targets []*Query
+	for _, refID := range []string{"A", "B", "C", "D"} {
+		targets = append(targets, &Query{
+			RefID:      refID,
+			Metrics:    []*MetricAgg{{ID: "1", Type: "count"}},
+			BucketAggs: []*BucketAgg{{ID: "2", Type: "date_histogram", Field: "ts", Settings: simplejson.New()}},
+		})
+	}
+
+	result, err := parseResponse([]*json.RawMessage{&good, &bad, nil}, targets, es.ConfiguredFields{}, &es.DatasourceInfo{})
+
+	require.NoError(t, err)
+	require.Len(t, result.Responses, 4)
+	require.NoError(t, result.Responses["A"].Error)
+	require.Len(t, result.Responses["A"].Frames, 1)
+	require.ErrorContains(t, result.Responses["B"].Error, "decode")
+	require.ErrorContains(t, result.Responses["C"].Error, "no result")
+	require.ErrorContains(t, result.Responses["D"].Error, "no result")
 }

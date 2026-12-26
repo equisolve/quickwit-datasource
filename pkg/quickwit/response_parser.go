@@ -45,12 +45,13 @@ func parseResponse(rawResponses []*json.RawMessage, targets []*Query, configured
 	result := backend.QueryDataResponse{
 		Responses: backend.Responses{},
 	}
-	if rawResponses == nil {
-		return &result, nil
-	}
 
-	for i, rawRes := range rawResponses {
-		target := targets[i]
+	for i, target := range targets {
+		if i >= len(rawResponses) || rawResponses[i] == nil {
+			result.Responses[target.RefID] = backend.ErrDataResponse(backend.StatusInternal, "Quickwit returned no result for this query")
+			continue
+		}
+		rawRes := rawResponses[i]
 
 		byteReader := bytes.NewReader(*rawRes)
 		dec := json.NewDecoder(byteReader)
@@ -61,6 +62,7 @@ func parseResponse(rawResponses []*json.RawMessage, targets []*Query, configured
 		err := dec.Decode(&res)
 		if nil != err {
 			qwlog.Debug("Failed to decode response", "err", err.Error(), "byteRes", *rawRes)
+			result.Responses[target.RefID] = backend.ErrDataResponse(backend.StatusInternal, "Failed to decode Quickwit's response")
 			continue
 		}
 
